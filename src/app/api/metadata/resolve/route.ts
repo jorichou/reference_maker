@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { resolveMetadata } from "@/lib/server/metadata";
+import { isAllowedOrigin } from "@/lib/server/request-origin";
 export const runtime = "nodejs";
 const inputSchema = z.object({
   input: z.string().min(1).max(2000),
@@ -9,10 +10,7 @@ let active = 0;
 let requests = 0;
 let windowStart = Date.now();
 export async function POST(request: Request) {
-  if (
-    request.headers.get("origin") &&
-    request.headers.get("origin") !== new URL(request.url).origin
-  )
+  if (!isAllowedOrigin(request))
     return Response.json(
       { error: "別のサイトからのリクエストは受け付けません。" },
       { status: 403 },
