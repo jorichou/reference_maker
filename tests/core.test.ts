@@ -176,6 +176,83 @@ describe("SSRF validation", () => {
   });
 });
 describe("metadata", () => {
+  const page = (data: unknown) =>
+    htmlRecord(
+      `<title>Example page</title><script type="application/ld+json">${JSON.stringify(data)}</script>`,
+      "https://example.org",
+    );
+  it("uses the website publisher as a corporate author in text and BibTeX", () => {
+    const r = page({
+      "@type": "WebPage",
+      publisher: { "@type": "Organization", name: "Example Institute" },
+    });
+    expect(r.authors[0]).toMatchObject({
+      type: "organization",
+      displayName: "Example Institute",
+    });
+    expect(bibliography([r], "apa")).toContain("Example Institute");
+    expect(bibtex([r])).toContain("{Example Institute}");
+  });
+  it("preserves an explicit personal author ahead of the publisher", () => {
+    const r = page({
+      "@type": "WebPage",
+      author: { "@type": "Person", name: "Jane Smith" },
+      publisher: { "@type": "Organization", name: "Institute" },
+    });
+    expect(r.authors).toHaveLength(1);
+    expect(r.authors[0]).toMatchObject({
+      type: "person",
+      displayName: "Jane Smith",
+    });
+  });
+  it("resolves site creators through JSON-LD graph references", () => {
+    const r = page({
+      "@graph": [
+        { "@type": "WebPage", isPartOf: { "@id": "#site" } },
+        { "@type": "WebSite", "@id": "#site", creator: { "@id": "#creator" } },
+        {
+          "@type": ["Organization"],
+          "@id": "#creator",
+          name: "Example Institute",
+        },
+      ],
+    });
+    expect(r.authors[0]).toMatchObject({
+      type: "organization",
+      displayName: "Example Institute",
+    });
+  });
+  it("uses a personal creator when the author field is empty", () => {
+    expect(
+      page({
+        "@type": "WebPage",
+        author: {},
+        creator: { "@type": "Person", name: "Jane" },
+      }).authors[0],
+    ).toMatchObject({ type: "person", displayName: "Jane" });
+  });
+  it("reads publisher metadata without inventing authors from site names", () => {
+    expect(
+      htmlRecord(
+        '<title>Page</title><meta name="publisher" content="Institute">',
+        "https://example.org",
+      ).authors[0],
+    ).toMatchObject({ type: "organization", displayName: "Institute" });
+    expect(
+      htmlRecord(
+        '<title>Page</title><meta property="og:site_name" content="Some site">',
+        "https://example.org",
+      ).authors,
+    ).toEqual([]);
+  });
+  it("does not assign article publishers as authors", () => {
+    expect(
+      page({
+        "@type": "Article",
+        publisher: { "@type": "Organization", name: "Publisher" },
+      }).authors,
+    ).toEqual([]);
+  });
   it("extracts article metadata without executing HTML", () => {
     const r = htmlRecord(
       '<title>Fallback</title><meta name="citation_title" content="A study"><meta name="citation_author" content="Jane"><meta name="citation_journal_title" content="Nature"><meta name="citation_publication_date" content="2024/05/01">',

@@ -788,7 +788,7 @@ export default function Workspace() {
                     <div className="authors">
                       <div className="section-heading">
                         <h3>
-                          著者 <span className="muted small">登録順に出力</span>
+                          {draft.type === "website" ? "作成者（組織・個人）" : "著者"} <span className="muted small">登録順に出力</span>
                         </h3>
                         <button
                           className="text-button"

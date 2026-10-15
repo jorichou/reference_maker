@@ -40,7 +40,8 @@ function authors(v: unknown) {
     .map((a) => {
       const o = obj(a);
       return {
-        type: (o["@type"] === "Organization" || o.nameType === "Organizational"
+        type: (arr(o["@type"]).includes("Organization") ||
+        o.nameType === "Organizational"
           ? "organization"
           : "person") as "person" | "organization",
         familyName: str(o.family || o.familyName),
@@ -229,6 +230,7 @@ export function htmlRecord(html: string, url: string) {
       .first()
       .attr("content") || "";
   let structured: Obj = {};
+  const nodes: Obj[] = [];
   $('script[type="application/ld+json"]').each((_, el) => {
     try {
       const data = JSON.parse($(el).text());
@@ -236,6 +238,7 @@ export function htmlRecord(html: string, url: string) {
         obj(x)["@graph"] ? arr(obj(x)["@graph"]) : [x],
       )) {
         const o = obj(entry);
+        nodes.push(o);
         if (/Article|WebPage|Book|BlogPosting/.test(str(o["@type"])))
           structured = o;
       }
@@ -243,6 +246,18 @@ export function htmlRecord(html: string, url: string) {
       /* invalid structured data is ignored */
     }
   });
+  // Resolve JSON-LD references locally; never fetch an @id URL.
+  const dereference = (value: unknown) =>
+    arr(value).map((entry) => {
+      const o = obj(entry);
+      const id = str(o["@id"]);
+      return id ? { ...nodes.find((node) => node["@id"] === id), ...o } : entry;
+    });
+  const site = obj(
+    dereference(structured.isPartOf).find((entry) =>
+      arr(obj(entry)["@type"]).includes("WebSite"),
+    ) || nodes.find((node) => arr(node["@type"]).includes("WebSite")),
+  );
   const type =
     meta("citation_journal_title") ||
     /Article|BlogPosting/.test(str(structured["@type"]))
@@ -258,9 +273,28 @@ export function htmlRecord(html: string, url: string) {
   const nameList = $('meta[name="citation_author"]')
     .map((_, el) => $(el).attr("content") || "")
     .get();
-  const authorData = nameList.length
+  let authorData = nameList.length
     ? authors(nameList)
-    : authors(structured.author || meta("author"));
+    : authors(dereference(structured.author));
+  if (!authorData.length) authorData = authors(meta("author"));
+  if (type === "website" && !authorData.length) {
+    for (const value of [
+      structured.creator,
+      structured.publisher,
+      site.author,
+      site.creator,
+      site.publisher,
+    ]) {
+      authorData = authors(dereference(value));
+      if (authorData.length) break;
+    }
+    if (!authorData.length) {
+      const publisher =
+        meta("citation_publisher") || meta("publisher") || meta("DC.publisher");
+      if (publisher)
+        authorData = authors({ "@type": "Organization", name: publisher });
+    }
+  }
   const date =
     (
       meta("citation_publication_date") ||
@@ -327,7 +361,11 @@ export async function resolveMetadata(
   return {
     candidates: r.title ? [r] : [],
     warnings: r.title
-      ? []
+      ? r.type === "website" && !r.authors.length
+        ? [
+            "サイトの作成者を取得できませんでした。組織名または個人名を手動で入力してください。",
+          ]
+        : []
       : ["文献情報が見つかりませんでした。手動入力できます。"],
   };
 }
