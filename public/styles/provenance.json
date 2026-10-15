@@ -1,0 +1,15 @@
+{
+  "retrievedAt": "2026-10-15T10:29:53.448Z",
+  "commits": {
+    "styles": "6ba2e9c6aa6e0dab87d3a20b833ed8ff6500f698",
+    "locales": "a89adece41013402236e2c9020972d7e931fbab8"
+  },
+  "files": {
+    "harvard": "harvard-cite-them-right",
+    "vancouver": "nlm-citation-sequence",
+    "sist02": "sist02",
+    "apa": "apa"
+  },
+  "source": "https://github.com/citation-style-language",
+  "license": "CC BY-SA 3.0 for styles; see upstream for locale license"
+}

@@ -1,0 +1,97 @@
+# 開発・起動ガイド
+
+## ローカル起動
+
+Node.js 22.23.3、npmで検証しています。
+
+```sh
+npm ci
+npm run dev
+```
+
+ブラウザで http://localhost:3000 を開きます。登録した文献は、アクセスしたブラウザ・オリジンのIndexedDBに保存されます。`localhost`と`127.0.0.1`は別の保存領域です。
+
+外部の書誌情報取得にはインターネット接続が必要です。手動入力・保存済み文献の出力には外部書誌APIを使用しません。
+
+## 環境変数
+
+必要に応じて`.env.example`を`.env.local`にコピーします。
+
+| 変数 | 用途 |
+| --- | --- |
+| GOOGLE_BOOKS_API_KEY | Google Books用プロジェクトのAPIキー。省略可。サーバーだけで使用 |
+| NEXT_TELEMETRY_DISABLED | `1`でNext.jsのテレメトリーを無効化 |
+
+APIキー未設定でも他の取得先は動作します。Google Booksが429を返した場合は、その旨を表示し、NDLから取得した候補または手動入力を利用できます。
+
+## 操作
+
+1. URL・DOI・書名・ISBNを検索するか「手動で入力する」を選ぶ。
+2. 複数候補がある場合は対象を選択する。
+3. 文献の種別・著者・出版情報を確認して、スタイルを選ぶ。
+4. 個別プレビューの「コピー」でプレーンテキストをコピーする。
+5. 保存先リストを選び「リストに保存」を押す。
+6. ライブラリで並べ替え・選択・一括コピーを行う。
+7. 「BibTeX出力」で専用欄を開き、「BibTeXをコピー」を押す。
+
+記載スタイル画面ではカスタム書式の作成・複製・編集・削除ができます。テンプレートの変数はボタンで挿入できます。`[[if publisher]]…[[end]]`で条件付き表示、`\{`で波括弧の文字表示ができます。
+
+データ管理画面からJSONを出力・復元できます。復元は新しいリストとして追加し、既存データを置換しません。未保存の文献がある場合、バックアップにはその編集内容も含めます。
+
+## 検証コマンド
+
+```sh
+npm run typecheck
+npm test
+npm run build
+npx playwright install chromium firefox webkit
+npm run test:e2e
+```
+
+外部サービスへ接続するスモークテストは通常の単体テストから分離しています。
+
+```sh
+LIVE_METADATA=1 npx vitest run tests/live.test.ts --reporter=verbose
+```
+
+実APIテストは情報源の停止・利用制限・ネットワーク環境で失敗することがあります。通常の回帰テストは固定データを使います。PlaywrightのWebKitはSafari実機そのものではありません。
+
+## 本番ビルド・Docker
+
+```sh
+npm run build
+npm start
+```
+
+```sh
+docker build -t reference-maker .
+docker run --rm -p 3000:3000 --env-file .env.local reference-maker
+```
+
+Dockerfileは非rootユーザーでstandalone出力を起動します。環境変数が不要なら`--env-file .env.local`を省略できます。Dockerイメージの実ビルドはこの開発環境では未検証です。
+
+公開する場合はHTTPS終端と入口側のレート制限を用意してください。アプリ内の同時取得数8・毎分60件の制限はプロセス単位です。複数インスタンス間の共通制限にはなりません。逆プロキシはHostを維持し、リクエスト本文・接続時間の上限を設定してください。実装ではAPI本文16KB、URL応答2MB、取得全体15秒、リダイレクト4回を上限としています。
+
+## コード構成
+
+| パス | 内容 |
+| --- | --- |
+| src/components/workspace.tsx | 編集・ライブラリ・カスタム書式・データ管理画面 |
+| src/lib/model.ts | 書誌・リスト・書式のZodスキーマ |
+| src/lib/db.ts | IndexedDB、保存、重複検出、バックアップ |
+| src/lib/citation.ts | CSL整形、BibTeX、スタイル順 |
+| src/lib/template.ts | 制限付きテンプレートの解析・展開 |
+| src/lib/server/metadata.ts | Crossref・DataCite・NDL・Google Books・HTMLメタデータの変換 |
+| src/lib/server/safe-fetch.ts | DNS検証・接続先固定・リダイレクト検証・応答制限 |
+| src/app/api/metadata/resolve/route.ts | 情報取得API |
+| public/styles | 同梱CSL、locale、取得コミット記録 |
+| tests | 単体・結合・ブラウザ・実APIのテスト |
+
+## スタイルの更新
+
+```sh
+node scripts/vendor-styles.mjs
+npm test
+```
+
+スクリプトはCSLのコミットを記録して、4スタイルと2localeだけを取得します。更新時は書式差分と準拠ガイドを確認してください。作者情報・ライセンス情報は元ファイル内に保持しています。[Citation Style Language](https://citationstyles.org/)のスタイルを使用し、同梱ファイルは記載されたCC BY-SA 3.0条件で配布します。
