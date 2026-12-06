@@ -80,10 +80,16 @@ export const styleSchema = z.object({
   dateFormat: z.enum(["iso", "slash", "japanese"]).default("iso"),
 });
 export type CustomStyle = z.infer<typeof styleSchema>;
+const outputLanguageSchema = z.enum(["ja-JP", "en-US"]);
+export type OutputLanguage = z.infer<typeof outputLanguageSchema>;
+export const defaultOutputLanguage = (styleId: string): OutputLanguage =>
+  styleId === "sist02" ? "ja-JP" : "en-US";
+
 export const listSchema = z.object({
   id: z.string(),
   name: z.string().min(1).max(100),
   styleId: z.string().default("harvard"),
+  outputLanguage: outputLanguageSchema.optional(),
   sort: z
     .enum(["style", "manual", "created", "author", "year", "title"])
     .default("style"),
@@ -99,6 +105,13 @@ export const builtins = [
   },
   { id: "sist02", name: "SIST 02", guide: "SIST 02-2007" },
   { id: "apa", name: "APAスタイル", guide: "第7版" },
+  { id: "ieee", name: "IEEE", guide: "IEEE Reference Guide" },
+  { id: "mla", name: "MLA 第9版", guide: "MLA Handbook 第9版" },
+  {
+    id: "chicago",
+    name: "Chicago 第18版",
+    guide: "Notes and Bibliography方式の文献一覧",
+  },
 ];
 export const typeNames = {
   book: "書籍",

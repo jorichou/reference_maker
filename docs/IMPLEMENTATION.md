@@ -4,7 +4,8 @@
 
 - URL・DOI・ISBN・書名の自動判定と情報取得、複数候補の選択。
 - 書籍・雑誌論文・会議論文・Webサイトの手動編集、項目ごとの取得元・編集状態。
-- ハーバード方式、バンクーバー方式、SIST 02、APA、ユーザー定義。
+- ハーバード方式、バンクーバー方式、SIST 02、APA、IEEE、MLA 第9版、Chicago 第18版、ユーザー定義。
+- 組み込みスタイルの出力言語（日本語・英語）をリストごとに保存。
 - 個別・一括のプレーンテキスト表示・コピー、独立したBibTeX出力・コピー。
 - 複数リスト、登録・編集・削除・取り消し、手動順とソート、選択項目のみの出力。
 - DOI・ISBN・URLによる重複候補警告、引用キーの生成・衝突回避。
@@ -20,10 +21,13 @@
 | バンクーバー方式 | NLM Citing Medicine 第2版・citation-sequence（nlm-citation-sequence） |
 | SIST 02 | SIST 02-2007（sist02） |
 | APA | 第7版（apa） |
+| IEEE | IEEE Reference Guide（ieee） |
+| MLA | 第9版（modern-language-association） |
+| Chicago | 第18版・Notes and Bibliography方式の文献一覧（chicago-notes-bibliography） |
 
 元ファイルと作者情報は`public/styles/`、取得コミットは`public/styles/provenance.json`に同梱する。文献情報からCSL-JSONへ変換し、Citation.jsのciteprocエンジンを利用する。スタイル推奨順はCSLのソート規則、手動順は利用者の並び順を適用する。
 
-スタイルの存在だけを準拠証明にはしない。12種類のスタイル・文献種別の組み合わせ、APAの固定例、連番と手動順、日本語・団体著者を回帰テストしているが、各ガイドの全例・全例外を網羅した認証ではない。
+スタイルの存在だけを準拠証明にはしない。21種類のスタイル・文献種別の組み合わせ、出力言語の切り替え、APAの固定例、連番と手動順、日本語・団体著者を回帰テストしているが、各ガイドの全例・全例外を網羅した認証ではない。
 
 ## 仕様を具体化した点
 

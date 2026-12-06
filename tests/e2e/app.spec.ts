@@ -160,3 +160,36 @@ test("metadata candidate selection and escaped titles", async ({ page }) => {
   await page.getByRole("button", { name: "リストに保存", exact: true }).click();
   await expect(page.getByText("文献をリストに保存しました")).toBeVisible();
 });
+
+test("switches bibliography output language and restores it after reload", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "手動で文献を作成" }).click();
+  await page.getByRole("button", { name: "Webサイト", exact: true }).click();
+  await page.getByLabel("タイトル *", { exact: true }).fill("言語切り替えの例");
+  await page.getByLabel("URL", { exact: true }).fill("https://example.org/");
+  await page.getByLabel("閲覧日", { exact: true }).fill("2026-01-15");
+  const style = page.getByRole("combobox", {
+    name: "記載スタイル",
+    exact: true,
+  });
+  const language = page.getByRole("combobox", {
+    name: "出力言語",
+    exact: true,
+  });
+  const individual = page.getByLabel("個別プレビュー");
+  await style.selectOption("ieee");
+  await expect(individual).toHaveValue(/Accessed: Jan\. 15, 2026/);
+  await language.selectOption("ja-JP");
+  await expect(individual).toHaveValue(/参照.*2026年1月15日/);
+  await page.getByRole("button", { name: "リストに保存", exact: true }).click();
+  await expect(page.getByText("文献をリストに保存しました")).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: /^ライブラリ/ }).click();
+  await expect(style).toHaveValue("ieee");
+  await expect(language).toHaveValue("ja-JP");
+  await expect(page.getByLabel("一括プレビュー")).toHaveValue(
+    /参照.*2026年1月15日/,
+  );
+});

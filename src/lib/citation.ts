@@ -1,7 +1,13 @@
 import { Cite, plugins } from "@citation-js/core";
 import "@citation-js/plugin-csl";
 import "@citation-js/plugin-bibtex";
-import { type Reference, type CustomStyle } from "./model";
+import {
+  builtins,
+  defaultOutputLanguage,
+  type CustomStyle,
+  type OutputLanguage,
+  type Reference,
+} from "./model";
 import { customFormat } from "./template";
 import { normalizeDOI } from "./input";
 let loading: Promise<void> | undefined;
@@ -15,18 +21,14 @@ export function registerStyles(files: Record<string, string>) {
 export function loadStyles() {
   if (!loading)
     loading = Promise.all(
-      ["harvard", "vancouver", "sist02", "apa", "ja-JP", "en-US"].map(
-        async (id) => {
-          const res = await fetch(
-            `/styles/${id}.${id.includes("-") ? "xml" : "csl"}`,
-          );
-          if (!res.ok)
-            throw Error(
-              "記載スタイルを読み込めません。再読み込みしてください。",
-            );
-          return [id, await res.text()];
-        },
-      ),
+      [...builtins.map(({ id }) => id), "ja-JP", "en-US"].map(async (id) => {
+        const res = await fetch(
+          `/styles/${id}.${id === "ja-JP" || id === "en-US" ? "xml" : "csl"}`,
+        );
+        if (!res.ok)
+          throw Error("記載スタイルを読み込めません。再読み込みしてください。");
+        return [id, await res.text()];
+      }),
     )
       .then((entries) => registerStyles(Object.fromEntries(entries)))
       .catch((e) => {
@@ -79,6 +81,7 @@ export function bibliography(
   styleId: string,
   custom?: CustomStyle,
   blankLine = false,
+  language: OutputLanguage = defaultOutputLanguage(styleId),
 ) {
   if (!refs.length) return "";
   if (custom)
@@ -87,12 +90,7 @@ export function bibliography(
       .join(blankLine ? "\n\n" : "\n");
   const engine = plugins.config
     .get("@csl")
-    .engine(
-      refs.map(toCSL),
-      styleId,
-      styleId === "sist02" ? "ja-JP" : "en-US",
-      "text",
-    );
+    .engine(refs.map(toCSL), styleId, language, "text");
   engine.updateItems(
     refs.map((r) => r.id),
     true,
@@ -185,12 +183,16 @@ export function bibtex(refs: Reference[]) {
 }
 
 /** Use CSL's own bibliography sort keys, including author/year/title tie-breaks. */
-export function styleOrder(refs: Reference[], styleId: string): Reference[] {
+export function styleOrder(
+  refs: Reference[],
+  styleId: string,
+  language: OutputLanguage = defaultOutputLanguage(styleId),
+): Reference[] {
   if (!refs.length) return [];
   const data = refs.map(toCSL);
   const engine = plugins.config
     .get("@csl")
-    .engine(data, styleId, styleId === "sist02" ? "ja-JP" : "en-US", "text");
+    .engine(data, styleId, language, "text");
   const ids = engine.updateItems(
     refs.map((r) => r.id),
     false,

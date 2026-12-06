@@ -8,6 +8,7 @@ import {
   type ReferenceList,
   type CustomStyle,
   authorName,
+  builtins,
 } from "./model";
 import { normalizeDOI, normalizeISBN } from "./input";
 import { tokenize } from "./template";
@@ -147,9 +148,7 @@ export async function importBackup(raw: unknown) {
         name: `${l.name}（復元）`,
         styleId:
           styles.get(l.styleId) ||
-          (["harvard", "vancouver", "apa", "sist02"].includes(l.styleId)
-            ? l.styleId
-            : "harvard"),
+          (builtins.some(({ id }) => id === l.styleId) ? l.styleId : "harvard"),
       })),
     );
     const refs: Reference[] = [];
@@ -174,8 +173,8 @@ export function sortReferences(
   sort: ReferenceList["sort"],
   styleId: string,
 ) {
-  const mode =
-    sort === "style" ? (styleId === "vancouver" ? "created" : "author") : sort;
+  const numbered = styleId === "vancouver" || styleId === "ieee";
+  const mode = sort === "style" ? (numbered ? "created" : "author") : sort;
   return [...refs].sort((a, b) => {
     if (mode === "manual") return a.position - b.position;
     const value = (r: Reference) =>

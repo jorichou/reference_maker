@@ -27,8 +27,17 @@ it("saves and restores without overwriting existing lists", async () => {
   });
   const saved = await saveReference(r);
   expect(saved.citationKey).toBeTruthy();
+  await db.lists.update(list.id, {
+    styleId: "chicago",
+    outputLanguage: "ja-JP",
+  });
   const backup = await exportBackup();
   await importBackup(backup);
+  const restored = await db.lists.filter((item) => item.id !== list.id).first();
+  expect(restored).toMatchObject({
+    styleId: "chicago",
+    outputLanguage: "ja-JP",
+  });
   expect(await db.lists.count()).toBe(2);
   expect(await db.references.count()).toBe(2);
 });

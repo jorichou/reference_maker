@@ -4,6 +4,7 @@ import { Cite } from "@citation-js/core";
 import {
   referenceSchema,
   defaultStyle,
+  builtins,
   type Reference,
 } from "../src/lib/model";
 import { parseInput, validISBN } from "../src/lib/input";
@@ -33,7 +34,7 @@ const sample = (overrides: Partial<Reference> = {}) =>
 beforeAll(() =>
   registerStyles(
     Object.fromEntries(
-      ["harvard", "vancouver", "apa", "sist02", "ja-JP", "en-US"].map((id) => [
+      [...builtins.map(({ id }) => id), "ja-JP", "en-US"].map((id) => [
         id,
         readFileSync(
           `public/styles/${id}.${id.includes("-") ? "xml" : "csl"}`,
@@ -86,7 +87,7 @@ describe("citation output", () => {
     const b = sample({ id: "b", title: "Alpha" });
     expect(styleOrder([a, b], "apa").map((r) => r.id)).toEqual(["b", "a"]);
   });
-  for (const style of ["harvard", "vancouver", "sist02", "apa"])
+  for (const { id: style } of builtins)
     for (const type of ["book", "article", "website"] as const)
       it(`${style} ${type}`, () => {
         const text = bibliography(
@@ -104,6 +105,21 @@ describe("citation output", () => {
         expect(text).not.toContain("<i>");
         expect(text).not.toContain("undefined");
       });
+  it("switches citation labels and dates without translating source metadata", () => {
+    const ref = sample({
+      type: "website",
+      title: "参考文献の例",
+      url: "https://example.org",
+      accessedDate: "2026-01-15",
+    });
+    const ja = bibliography([ref], "ieee", undefined, false, "ja-JP");
+    const en = bibliography([ref], "ieee", undefined, false, "en-US");
+    expect(ja).toMatch(/参照.*2026年1月15日/);
+    expect(en).toMatch(/Accessed: Jan\. 15, 2026/);
+    expect(ja).toContain(ref.title);
+    expect(en).toContain(ref.title);
+    expect(bibliography([ref], "ieee", undefined, false, "ja-JP")).toBe(ja);
+  });
   it("uses APA author/date order", () =>
     expect(bibliography([sample()], "apa")).toBe(
       "Smith, J. (2024). Research & Writing. Academic Press.",

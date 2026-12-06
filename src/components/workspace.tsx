@@ -44,6 +44,8 @@ import {
   type CustomStyle,
   type ReferenceList,
   builtins,
+  defaultOutputLanguage,
+  type OutputLanguage,
   typeNames,
   authorName,
   missingFields,
@@ -154,18 +156,20 @@ export default function Workspace() {
   const file = useRef<HTMLInputElement>(null);
   const bibRef = useRef<HTMLDialogElement>(null);
   const styleId = active?.styleId || "harvard";
+  const outputLanguage =
+    active?.outputLanguage ?? defaultOutputLanguage(styleId);
   const chosenCustom = customs.find((s) => s.id === styleId);
   const ordered = useMemo(() => {
     const base = sortReferences(refs, active?.sort || "style", styleId);
     if (ready && active?.sort === "style" && !chosenCustom) {
       try {
-        return styleOrder(base, styleId);
+        return styleOrder(base, styleId, outputLanguage);
       } catch {
         return base;
       }
     }
     return base;
-  }, [refs, active?.sort, styleId, ready, chosenCustom]);
+  }, [refs, active?.sort, styleId, ready, chosenCustom, outputLanguage]);
   const outputRefs = useMemo(
     () =>
       onlySelected ? ordered.filter((r) => selected.includes(r.id)) : ordered,
@@ -217,10 +221,19 @@ export default function Workspace() {
     }
   }
   const format = useCallback(
-    (items: Reference[], id = styleId, c = chosenCustom) => {
+    (items: Reference[]) => {
       if (!ready) return { text: "", error: "" };
       try {
-        return { text: bibliography(items, id, c, blankLine), error: "" };
+        return {
+          text: bibliography(
+            items,
+            styleId,
+            chosenCustom,
+            blankLine,
+            outputLanguage,
+          ),
+          error: "",
+        };
       } catch (e) {
         return {
           text: "",
@@ -228,7 +241,7 @@ export default function Workspace() {
         };
       }
     },
-    [styleId, chosenCustom, ready, blankLine],
+    [styleId, chosenCustom, ready, blankLine, outputLanguage],
   );
   const preview = useMemo(
     () => format(draft?.title ? [draft] : []),
@@ -294,6 +307,26 @@ export default function Workspace() {
     }
     if (active) await action(() => db.lists.update(active.id, { styleId: id }));
   }
+  const outputLanguageControl = (
+    <label>
+      出力言語
+      <select
+        value={outputLanguage}
+        disabled={!active || !!chosenCustom}
+        onChange={(e) => {
+          const value = e.target.value as OutputLanguage;
+          if (active)
+            void action(() =>
+              db.lists.update(active.id, { outputLanguage: value }),
+            );
+        }}
+      >
+        <option value="ja-JP">日本語</option>
+        <option value="en-US">英語</option>
+      </select>
+    </label>
+  );
+
   async function switchList(id: string) {
     setActiveId(id);
     setSelected([]);
@@ -933,6 +966,7 @@ export default function Workspace() {
                           </optgroup>
                         </select>
                       </label>
+                      {outputLanguageControl}
                       <button
                         className="text-button"
                         onClick={() => {
@@ -1227,6 +1261,7 @@ export default function Workspace() {
                       ))}
                     </select>
                   </label>
+                  {outputLanguageControl}
                   <label className="checkbox-label">
                     <input
                       type="checkbox"

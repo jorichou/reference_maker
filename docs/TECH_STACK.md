@@ -76,7 +76,7 @@ flowchart TD
 
 ### 4.1 組み込みスタイル
 
-Citation.jsのCSL出力プラグインはciteproc-jsで整形し、追加スタイルを登録できる。必要な4種類のCSLと日本語・英語localeのみをアプリに同梱する。[Citation.js出力仕様](https://github.com/larsgw/citation.js/blob/main/docs/output_formats.md)、[プラグイン拡張](https://citation.js.org/api/0.7/tutorial-output_plugins.html)
+Citation.jsのCSL出力プラグインはciteproc-jsで整形し、追加スタイルを登録できる。必要な7種類のCSLと日本語・英語localeのみをアプリに同梱する。[Citation.js出力仕様](https://github.com/larsgw/citation.js/blob/main/docs/output_formats.md)、[プラグイン拡張](https://citation.js.org/api/0.7/tutorial-output_plugins.html)
 
 | スタイル | 採用方針 |
 | --- | --- |
@@ -84,6 +84,7 @@ Citation.jsのCSL出力プラグインはciteproc-jsで整形し、追加スタ�
 | バンクーバー方式 | 採用ガイドとCSLの連番・著者省略・項目順を照合する |
 | SIST 02 | 公式CSLリポジトリのsist02.cslを基点とし、採用版と日本語例を照合する |
 | APAスタイル | 採用版を確定し、その版に対応するCSLを選ぶ |
+| IEEE・MLA 第9版・Chicago 第18版 | CSL公式リポジトリの対応スタイルを同梱する。ChicagoはNotes and Bibliography方式の文献一覧を出力する |
 
 SIST 02の定義ファイルは存在するが、存在だけで要求への完全準拠を判断しない。[sist02.csl](https://github.com/citation-style-language/styles/blob/master/sist02.csl)
 

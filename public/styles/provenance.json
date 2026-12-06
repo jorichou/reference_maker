@@ -8,7 +8,10 @@
     "harvard": "harvard-cite-them-right",
     "vancouver": "nlm-citation-sequence",
     "sist02": "sist02",
-    "apa": "apa"
+    "apa": "apa",
+    "ieee": "ieee",
+    "mla": "modern-language-association",
+    "chicago": "chicago-notes-bibliography"
   },
   "source": "https://github.com/citation-style-language",
   "license": "CC BY-SA 3.0 for styles; see upstream for locale license"

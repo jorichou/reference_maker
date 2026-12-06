@@ -14,6 +14,9 @@ const files = {
   vancouver: "nlm-citation-sequence",
   sist02: "sist02",
   apa: "apa",
+  ieee: "ieee",
+  mla: "modern-language-association",
+  chicago: "chicago-notes-bibliography",
 };
 for (const [id, name] of Object.entries(files)) {
   const res = await fetch(
