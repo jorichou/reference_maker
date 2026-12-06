@@ -23,3 +23,23 @@ live(
   },
   70000,
 );
+
+live(
+  "prefers Japanese metadata for the bilingual J-STAGE DOI",
+  async () => {
+    const result = await resolveMetadata(
+      "10.2964/jsik_2026_027",
+      "doi",
+      AbortSignal.timeout(15000),
+    );
+    expect(result.candidates[0]).toMatchObject({
+      title: expect.stringContaining("外部リンク参照の比較分析"),
+      authors: [{ displayName: "田中 涼介" }, { displayName: "吉川 次郎" }],
+      containerTitle: "情報知識学会誌",
+      volume: "36",
+      issue: "2",
+      pages: "161-174",
+    });
+  },
+  20000,
+);

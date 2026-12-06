@@ -54,20 +54,137 @@ function authors(v: unknown) {
 async function json(url: string, signal: AbortSignal) {
   return object.parse(JSON.parse((await safeFetch(url, signal)).body));
 }
+const japaneseLanguage = (language: string) => /^ja(?:[-_]|$)/i.test(language);
+const hasKana = (value: string) =>
+  /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(value);
+const hasKanji = (value: string) => /\p{Script=Han}/u.test(value);
+
+function preferredCrossrefText(values: unknown, language: string) {
+  const candidates = arr(values).map(str).filter(Boolean);
+  const value =
+    candidates.find(hasKana) ??
+    (japaneseLanguage(language) ? candidates.find(hasKanji) : undefined) ??
+    candidates[0] ??
+    "";
+  // Crossref can return HTML entities in otherwise plain text.
+  if (!value.includes("&")) return value;
+  return load(
+    value.replaceAll("<", "&lt;").replaceAll(">", "&gt;"),
+    {},
+    false,
+  ).text();
+}
+
+function japaneseJstageUrl(value: string) {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return undefined;
+  }
+  if (
+    url.origin !== "https://www.jstage.jst.go.jp" ||
+    url.username ||
+    url.password
+  )
+    return undefined;
+  const article = url.pathname.match(
+    /^\/article\/([^/]+\/(?:[^/]+\/){1,2}[^/]+)\/_(?:article|pdf)(?:\/-char\/(?:ja|en))?\/?$/,
+  );
+  if (!article) return undefined;
+  return new URL(`/article/${article[1]}/_article/-char/ja/`, url.origin).href;
+}
+
+function mergeJapaneseMetadata(
+  base: Reference,
+  localized: Reference,
+): Reference {
+  const merged = { ...base, provenance: { ...base.provenance } };
+  function adopt<K extends keyof Reference>(key: K) {
+    merged[key] = localized[key];
+    if (localized.provenance[key])
+      merged.provenance[key] = localized.provenance[key];
+  }
+  for (const key of ["title", "containerTitle", "publisher"] as const) {
+    const value = localized[key];
+    if (value && (!base[key] || hasKana(value) || hasKanji(value))) adopt(key);
+  }
+  if (
+    localized.authors.length &&
+    (!base.authors.length ||
+      (localized.authors.length >= base.authors.length &&
+        localized.authors.some(({ displayName, familyName, givenName }) =>
+          [displayName, familyName, givenName].some(
+            (name) => hasKana(name) || hasKanji(name),
+          ),
+        )))
+  )
+    adopt("authors");
+  for (const key of ["publicationDate", "volume", "issue", "pages"] as const) {
+    if (!base[key] && localized[key]) adopt(key);
+  }
+  if (merged.title === localized.title && localized.title && localized.language)
+    adopt("language");
+  return merged;
+}
+
+async function japaneseJstageRecord(
+  value: string,
+  locations: string[],
+  signal: AbortSignal,
+  currentPage?: Reference,
+) {
+  if (
+    currentPage &&
+    normalizeDOI(currentPage.doi) === value &&
+    japaneseLanguage(currentPage.language) &&
+    japaneseJstageUrl(currentPage.url) &&
+    /\/_article\/-char\/ja\/?$/.test(new URL(currentPage.url).pathname)
+  )
+    return currentPage;
+
+  const url = locations.map(japaneseJstageUrl).find(Boolean);
+  if (!url) return undefined;
+  try {
+    const result = await safeFetch(
+      url,
+      AbortSignal.any([signal, AbortSignal.timeout(4000)]),
+    );
+    if (
+      japaneseJstageUrl(result.url) !== url ||
+      !result.contentType.includes("html")
+    )
+      return undefined;
+    const localized = htmlRecord(result.body, result.url);
+    if (
+      normalizeDOI(localized.doi) === value &&
+      japaneseLanguage(localized.language)
+    )
+      return localized;
+  } catch {
+    signal.throwIfAborted();
+  }
+}
 export function crossrefRecord(m: Obj) {
   const date = obj(m.published || m.issued)["date-parts"];
+  const language = str(m.language);
+  const title = preferredCrossrefText(
+    [...arr(m.title), ...arr(m["original-title"])],
+    language,
+  );
   return ref(
     {
       type: m.type === "book" ? "book" : "article",
       publicationKind:
         m.type === "proceedings-article" ? "conference" : "journal",
-      title: str(m.title),
+      title,
+      language: hasKana(title) ? "ja" : language,
       authors: authors(m.author),
       publicationDate: arr(arr(date)[0])
         .map((n, i) => (i ? String(n).padStart(2, "0") : String(n)))
         .join("-"),
       publisher: str(m.publisher),
-      containerTitle: str(m["container-title"]),
+      containerTitle: preferredCrossrefText(m["container-title"], language),
       volume: str(m.volume),
       issue: str(m.issue),
       pages: str(m.page),
@@ -79,20 +196,30 @@ export function crossrefRecord(m: Obj) {
     "Crossref",
   );
 }
-async function doi(value: string, signal: AbortSignal) {
+async function doi(
+  value: string,
+  signal: AbortSignal,
+  currentPage?: Reference,
+) {
+  let metadata: Obj;
+  let base: Reference;
   try {
     const data = await json(
       `https://api.crossref.org/works/${encodeURIComponent(value)}`,
       AbortSignal.any([signal, AbortSignal.timeout(7000)]),
     );
-    return [crossrefRecord(obj(data.message))];
+    metadata = obj(data.message);
+    base = crossrefRecord(metadata);
   } catch {
     signal.throwIfAborted();
     const data = await json(
-        `https://api.datacite.org/dois/${encodeURIComponent(value)}`,
-        signal,
-      ),
-      a = obj(obj(data.data).attributes);
+      `https://api.datacite.org/dois/${encodeURIComponent(value)}`,
+      signal,
+    );
+    const a = obj(obj(data.data).attributes);
+    const titles = arr(a.titles).map(obj);
+    const title =
+      titles.find((entry) => japaneseLanguage(str(entry.lang))) ?? titles[0];
     return [
       ref(
         {
@@ -101,17 +228,30 @@ async function doi(value: string, signal: AbortSignal) {
               ? "book"
               : "article",
           publicationKind: "other",
-          title: str(obj(arr(a.titles)[0]).title),
+          title: str(title?.title),
           authors: authors(a.creators),
           publicationDate: str(a.publicationYear),
           publisher: str(a.publisher),
           doi: str(a.doi),
           url: str(a.url),
+          language: str(title?.lang) || str(a.language),
         },
         "DataCite",
       ),
     ];
   }
+  const localized = await japaneseJstageRecord(
+    value,
+    [
+      currentPage?.url ?? "",
+      str(obj(obj(metadata.resource).primary).URL),
+      str(metadata.URL),
+      ...arr(metadata.link).map((entry) => str(obj(entry).URL)),
+    ],
+    signal,
+    currentPage,
+  );
+  return [localized ? mergeJapaneseMetadata(base, localized) : base];
 }
 export function googleRecords(data: Obj) {
   return arr(data.items).map((item) => {
@@ -318,6 +458,11 @@ export function htmlRecord(html: string, url: string) {
         .filter(Boolean)
         .join("-"),
       doi: normalizeDOI(meta("citation_doi")),
+      language:
+        meta("citation_language") ||
+        str(structured.inLanguage) ||
+        $("html").attr("lang") ||
+        "",
       isbn: meta("citation_isbn") || str(structured.isbn),
       siteName: meta("og:site_name") || str(obj(structured.publisher).name),
       url,
@@ -343,7 +488,7 @@ export async function resolveMetadata(
   if (r.doi) {
     try {
       return {
-        candidates: await doi(r.doi, signal),
+        candidates: await doi(r.doi, signal, r),
         warnings: ["ページ内のDOIから取得しました。"],
       };
     } catch {
