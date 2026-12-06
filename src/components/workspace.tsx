@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
@@ -446,14 +447,14 @@ export default function Workspace() {
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <a className="brand" href="/" aria-label="Reference Maker ホーム">
+        <Link className="brand" href="/" aria-label="Reference Maker ホーム">
           <span className="brand-icon">
             <BookOpen size={24} />
           </span>
           <span>
             reference<span className="brand-sub">MAKER</span>
           </span>
-        </a>
+        </Link>
         <div className="side-label">ワークスペース</div>
         <nav>
           <button
