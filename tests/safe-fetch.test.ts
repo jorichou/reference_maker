@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   addresses: [{ address: "8.8.8.8", family: 4 }],
   status: 200,
@@ -89,4 +89,78 @@ it("honors cancellation", async () => {
   await expect(
     safeFetch("https://example.org", AbortSignal.abort()),
   ).rejects.toThrow();
+});
+
+describe("Cloudflare Workers", () => {
+  beforeEach(() => {
+    vi.stubGlobal("navigator", { userAgent: "Cloudflare-Workers" });
+    vi.stubGlobal("fetch", vi.fn());
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("uses standard fetch for known providers without the Node HTTP client", async () => {
+    const url = "https://api.crossref.org/works/example";
+    vi.mocked(fetch).mockResolvedValueOnce(
+      new Response('{"ok":true}', {
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    const signal = AbortSignal.timeout(1000);
+    await expect(safeFetch(url, signal)).resolves.toEqual({
+      body: '{"ok":true}',
+      url,
+      contentType: "application/json",
+    });
+    expect(fetch).toHaveBeenCalledWith(
+      url,
+      expect.objectContaining({
+        redirect: "manual",
+        signal,
+      }),
+    );
+    expect(state.connected).toBe("");
+  });
+
+  it("rejects arbitrary hosts resolving to non-public addresses", async () => {
+    state.addresses.push({ address: "192.168.1.1", family: 4 });
+    await expect(
+      safeFetch("https://example.org", AbortSignal.timeout(1000)),
+    ).rejects.toThrow("内部ネットワーク");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("revalidates redirect destinations", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      Response.redirect("http://127.0.0.1/private"),
+    );
+    await expect(
+      safeFetch("https://example.org", AbortSignal.timeout(1000)),
+    ).rejects.toThrow("内部ネットワーク");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects oversized bodies while reading the Workers response", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(new Response("x".repeat(2_000_001)));
+    await expect(
+      safeFetch("https://example.org", AbortSignal.timeout(1000)),
+    ).rejects.toThrow("2MB");
+  });
+
+  it("fetches an arbitrary public page and follows a relative redirect", async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(
+        new Response(null, { status: 302, headers: { location: "/article" } }),
+      )
+      .mockResolvedValueOnce(
+        new Response("日本語", { headers: { "content-type": "text/html" } }),
+      );
+    await expect(
+      safeFetch("https://example.org", AbortSignal.timeout(1000)),
+    ).resolves.toEqual({
+      body: "日本語",
+      url: "https://example.org/article",
+      contentType: "text/html",
+    });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
 });
