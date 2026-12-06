@@ -4,8 +4,8 @@ import {
   db,
   initialize,
   saveReference,
-  exportBackup,
-  importBackup,
+  moveReference,
+  restoreReference,
   duplicateOf,
   uniqueKey,
 } from "../src/lib/db";
@@ -17,35 +17,54 @@ beforeEach(async () => {
   await db.settings.clear();
   await initialize();
 });
-it("saves and restores without overwriting existing lists", async () => {
+it("combines legacy lists and preferences without losing records", async () => {
+  const first = (await db.lists.toArray())[0];
+  const recent = {
+    ...first,
+    id: "recent",
+    styleId: "chicago",
+    outputLanguage: "ja-JP" as const,
+  };
+  await db.lists.add(recent);
+  await db.settings.put({ id: "activeList", value: recent.id });
+  for (const list of [first, recent]) {
+    await saveReference(
+      referenceSchema.parse({
+        id: `ref-${list.id}`,
+        listId: list.id,
+        title: list.name,
+        citationKey: "shared",
+      }),
+    );
+  }
+  await initialize();
+  await initialize();
+  expect(await db.lists.toArray()).toEqual([recent]);
+  const entries = await db.references.orderBy("position").toArray();
+  expect(
+    entries.map(({ listId, citationKey }) => [listId, citationKey]),
+  ).toEqual([
+    [recent.id, "shared"],
+    [recent.id, "shared_1"],
+  ]);
+});
+
+it("moves an entry and restores it before its previous neighbor", async () => {
   const list = (await db.lists.toArray())[0];
-  const r = referenceSchema.parse({
-    id: "r1",
-    title: "Saved book",
-    listId: list.id,
-    doi: "10.1000/test",
-  });
-  const saved = await saveReference(r);
-  expect(saved.citationKey).toBeTruthy();
-  await db.lists.update(list.id, {
-    styleId: "chicago",
-    outputLanguage: "ja-JP",
-  });
-  const backup = await exportBackup();
-  await importBackup(backup);
-  const restored = await db.lists.filter((item) => item.id !== list.id).first();
-  expect(restored).toMatchObject({
-    styleId: "chicago",
-    outputLanguage: "ja-JP",
-  });
-  expect(await db.lists.count()).toBe(2);
-  expect(await db.references.count()).toBe(2);
+  for (const id of ["a", "b", "c"]) {
+    await saveReference(
+      referenceSchema.parse({ id, title: id, listId: list.id }),
+    );
+  }
+  await moveReference(list.id, "c", "a");
+  const b = (await db.references.get("a"))!;
+  await db.references.delete("a");
+  await restoreReference(b, "b");
+  expect(
+    (await db.references.orderBy("position").toArray()).map(({ id }) => id),
+  ).toEqual(["c", "a", "b"]);
 });
-it("rejects orphaned and duplicate backup IDs", async () => {
-  const backup = await exportBackup();
-  backup.lists.push(backup.lists[0]);
-  await expect(importBackup(backup)).rejects.toThrow("重複ID");
-});
+
 it("detects normalized identifiers and keeps stable keys", () => {
   const a = referenceSchema.parse({
     id: "a",

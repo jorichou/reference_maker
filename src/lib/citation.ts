@@ -83,22 +83,44 @@ export function bibliography(
   blankLine = false,
   language: OutputLanguage = defaultOutputLanguage(styleId),
 ) {
-  if (!refs.length) return "";
-  if (custom)
-    return refs
-      .map((r) => customFormat(r, custom))
-      .join(blankLine ? "\n\n" : "\n");
+  return [
+    ...bibliographyEntries(refs, styleId, custom, language).values(),
+  ].join(blankLine ? "\n\n" : "\n");
+}
+
+export function bibliographyEntries(
+  refs: Reference[],
+  styleId: string,
+  custom?: CustomStyle,
+  language: OutputLanguage = defaultOutputLanguage(styleId),
+) {
+  const entries = new Map<string, string>();
+  if (!refs.length) return entries;
+  if (custom) {
+    for (const r of refs) entries.set(r.id, customFormat(r, custom));
+    return entries;
+  }
   const engine = plugins.config
     .get("@csl")
     .engine(refs.map(toCSL), styleId, language, "text");
   engine.updateItems(
-    refs.map((r) => r.id),
+    refs.map(({ id }) => id),
     true,
   );
-  return engine
-    .makeBibliography()[1]
-    .map((s) => s.trim())
-    .join(blankLine ? "\n\n" : "\n");
+  // Citation.js's entry wrapper links rendered text to its source ID, including
+  // styles that deliberately omit some references from the bibliography.
+  const ids: string[] = [];
+  engine.sys.wrapBibliographyEntry = (id) => {
+    ids.push(id);
+    return ["", ""];
+  };
+  try {
+    const [, output] = engine.makeBibliography();
+    output.forEach((entry, index) => entries.set(ids[index], entry.trim()));
+  } finally {
+    engine.sys.wrapBibliographyEntry = undefined;
+  }
+  return entries;
 }
 // Explicit BibTeX field mapping preserves project-specific keys and access dates.
 function escapeTex(s: string) {

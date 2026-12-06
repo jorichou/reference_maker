@@ -1,17 +1,12 @@
 import Dexie, { type EntityTable } from "dexie";
-import { z } from "zod";
 import {
   referenceSchema,
-  listSchema,
-  styleSchema,
   type Reference,
   type ReferenceList,
   type CustomStyle,
   authorName,
-  builtins,
 } from "./model";
 import { normalizeDOI, normalizeISBN } from "./input";
-import { tokenize } from "./template";
 export const db = new Dexie("reference-maker") as Dexie & {
   references: EntityTable<Reference, "id">;
   lists: EntityTable<ReferenceList, "id">;
@@ -25,15 +20,47 @@ db.version(1).stores({
   settings: "id",
 });
 export async function initialize() {
-  await db.transaction("rw", db.lists, async () => {
-    if (!(await db.lists.count()))
+  await db.transaction("rw", db.lists, db.references, db.settings, async () => {
+    const lists = await db.lists.orderBy("createdAt").toArray();
+    const activeId = (await db.settings.get("activeList"))?.value;
+    const active = lists.find((list) => list.id === activeId) ?? lists[0];
+    if (!active) {
       await db.lists.add({
         id: crypto.randomUUID(),
-        name: "マイライブラリ",
+        name: "参考文献リスト",
         styleId: "harvard",
-        sort: "style",
+        sort: "manual",
         createdAt: new Date().toISOString(),
       });
+      return;
+    }
+    if (lists.length === 1 && active.sort === "manual") return;
+
+    const groups = [active, ...lists.filter((list) => list.id !== active.id)];
+    const ordered = (
+      await Promise.all(
+        groups.map(async (list) =>
+          sortReferences(
+            await db.references.where("listId").equals(list.id).toArray(),
+            list.sort,
+            list.styleId,
+          ),
+        ),
+      )
+    ).flat();
+    const usedKeys = new Set<string>();
+    const merged = ordered.map((reference, position) => {
+      const base = uniqueKey(reference, []);
+      let citationKey = base;
+      for (let suffix = 1; usedKeys.has(citationKey); suffix++) {
+        citationKey = `${base}_${suffix}`;
+      }
+      usedKeys.add(citationKey);
+      return { ...reference, listId: active.id, position, citationKey };
+    });
+    await db.references.bulkPut(merged);
+    await db.lists.update(active.id, { sort: "manual" });
+    await db.lists.bulkDelete(groups.slice(1).map(({ id }) => id));
   });
 }
 export function duplicateOf(r: Reference, others: Reference[]) {
@@ -74,7 +101,7 @@ export function uniqueKey(r: Reference, others: Reference[]) {
 export async function saveReference(raw: Reference) {
   const r = referenceSchema.parse(raw);
   if (!r.title.trim()) throw new Error("タイトルを入力してください。");
-  if (!r.listId) throw new Error("保存先リストを選んでください。");
+  if (!r.listId) throw new Error("参考文献リストを読み込めませんでした。");
   return db.transaction("rw", db.references, db.lists, async () => {
     if (!(await db.lists.get(r.listId)))
       throw new Error("保存先リストがありません");
@@ -82,8 +109,6 @@ export async function saveReference(raw: Reference) {
       .where("listId")
       .equals(r.listId)
       .toArray();
-    if (others.length >= 500 && !others.some((x) => x.id === r.id))
-      throw new Error("1リスト500件まで保存できます。");
     r.citationKey = uniqueKey(r, others);
     r.updatedAt = new Date().toISOString();
     if (!others.some((x) => x.id === r.id))
@@ -92,81 +117,45 @@ export async function saveReference(raw: Reference) {
     return r;
   });
 }
-export async function deleteList(id: string) {
-  await db.transaction("rw", db.lists, db.references, async () => {
-    await db.references.where("listId").equals(id).delete();
-    await db.lists.delete(id);
-  });
-  await initialize();
-}
-export const backupSchema = z.object({
-  schemaVersion: z.literal(1),
-  lists: z.array(listSchema).max(100),
-  references: z.array(referenceSchema).max(50000),
-  styles: z.array(styleSchema).max(100),
-  settings: z
-    .array(z.object({ id: z.string(), value: z.string() }))
-    .default([]),
-});
-export async function exportBackup() {
-  return db.transaction(
-    "r",
-    db.lists,
-    db.references,
-    db.styles,
-    db.settings,
-    async () => ({
-      schemaVersion: 1,
-      lists: await db.lists.toArray(),
-      references: await db.references.toArray(),
-      styles: await db.styles.toArray(),
-      settings: await db.settings.toArray(),
-    }),
-  );
-}
-export async function importBackup(raw: unknown) {
-  const data = backupSchema.parse(raw);
-  for (const s of data.styles) Object.values(s.templates).forEach(tokenize);
-  for (const rows of [data.lists, data.references, data.styles])
-    if (new Set(rows.map((r) => r.id)).size !== rows.length)
-      throw new Error("バックアップに重複IDがあります");
-  const ids = new Map(data.lists.map((l) => [l.id, crypto.randomUUID()]));
-  const styles = new Map(data.styles.map((s) => [s.id, crypto.randomUUID()]));
-  if (data.references.some((r) => !ids.has(r.listId)))
-    throw new Error("保存先が不明な文献があります");
-  for (const l of data.lists)
-    if (data.references.filter((r) => r.listId === l.id).length > 500)
-      throw new Error("1リスト500件を超えています");
-  await db.transaction("rw", db.lists, db.references, db.styles, async () => {
-    await db.styles.bulkAdd(
-      data.styles.map((s) => ({ ...s, id: styles.get(s.id)! })),
+export async function moveReference(
+  listId: string,
+  source: string,
+  target: string,
+) {
+  if (source === target) return;
+  await db.transaction("rw", db.references, async () => {
+    const entries = sortReferences(
+      await db.references.where("listId").equals(listId).toArray(),
+      "manual",
+      "",
     );
-    await db.lists.bulkAdd(
-      data.lists.map((l) => ({
-        ...l,
-        id: ids.get(l.id)!,
-        name: `${l.name}（復元）`,
-        styleId:
-          styles.get(l.styleId) ||
-          (builtins.some(({ id }) => id === l.styleId) ? l.styleId : "harvard"),
-      })),
+    const from = entries.findIndex(({ id }) => id === source);
+    const to = entries.findIndex(({ id }) => id === target);
+    if (from < 0 || to < 0) return;
+    const [reference] = entries.splice(from, 1);
+    entries.splice(to, 0, reference);
+    await db.references.bulkPut(
+      entries.map((entry, position) => ({ ...entry, position })),
     );
-    const refs: Reference[] = [];
-    for (const r of data.references) {
-      const copy = {
-        ...r,
-        id: crypto.randomUUID(),
-        listId: ids.get(r.listId)!,
-      };
-      copy.citationKey = uniqueKey(
-        copy,
-        refs.filter((x) => x.listId === copy.listId),
-      );
-      refs.push(copy);
-    }
-    await db.references.bulkAdd(refs);
   });
-  return data.lists.length;
+}
+
+export async function restoreReference(reference: Reference, nextId?: string) {
+  await db.transaction("rw", db.references, async () => {
+    const entries = sortReferences(
+      await db.references.where("listId").equals(reference.listId).toArray(),
+      "manual",
+      "",
+    );
+    const next = entries.findIndex(({ id }) => id === nextId);
+    entries.splice(next < 0 ? entries.length : next, 0, {
+      ...reference,
+      citationKey: uniqueKey(reference, entries),
+    });
+    await db.references.bulkPut(
+      entries.map((entry, position) => ({ ...entry, position })),
+    );
+  });
 }
 export function sortReferences(
   refs: Reference[],

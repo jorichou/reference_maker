@@ -11,6 +11,7 @@ import { parseInput, validISBN } from "../src/lib/input";
 import { tokenize, customFormat } from "../src/lib/template";
 import {
   bibliography,
+  bibliographyEntries,
   bibtex,
   registerStyles,
   styleOrder,
@@ -119,6 +120,13 @@ describe("citation output", () => {
     expect(ja).toContain(ref.title);
     expect(en).toContain(ref.title);
     expect(bibliography([ref], "ieee", undefined, false, "ja-JP")).toBe(ja);
+  });
+  it("associates a numbered bibliography entry with its source after reordering", () => {
+    const a = sample({ id: "a", title: "First book" });
+    const b = sample({ id: "b", title: "Second book" });
+    const entries = bibliographyEntries([b, a], "ieee");
+    expect(entries.get("b")).toMatch(/^\[1\].*Second book/);
+    expect(entries.get("a")).toMatch(/^\[2\].*First book/);
   });
   it("uses APA author/date order", () =>
     expect(bibliography([sample()], "apa")).toBe(

@@ -67,6 +67,7 @@ export const referenceSchema = z.object({
   createdAt: text,
   updatedAt: text,
   position: z.number().default(0),
+  textOverrides: z.record(z.string(), z.string().max(20000)).optional(),
 });
 export type Reference = z.infer<typeof referenceSchema>;
 export type Author = z.infer<typeof authorSchema>;

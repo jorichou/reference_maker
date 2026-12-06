@@ -14,6 +14,7 @@ declare module "@citation-js/core" {
           format: string,
         ): {
           updateItems(ids: string[], nosort?: boolean): string[];
+          sys: { wrapBibliographyEntry?: (id: string) => [string, string] };
           makeBibliography(): [unknown, string[]];
         };
         styles: { add(name: string, xml: string): void };
