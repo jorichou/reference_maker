@@ -49,6 +49,7 @@ type TabState = {
   query: string;
   candidates: Reference[];
   busy: boolean;
+  searchResult?: { summary: string; warnings: string[] };
   savedId?: string;
 };
 type Editing = {
@@ -207,7 +208,12 @@ export default function Workspace() {
     requests.current.get(type)?.abort();
     const controller = new AbortController();
     requests.current.set(type, controller);
-    updateTab(type, (current) => ({ ...current, candidates: [], busy: true }));
+    updateTab(type, (current) => ({
+      ...current,
+      candidates: [],
+      busy: true,
+      searchResult: undefined,
+    }));
     try {
       const response = await fetch("/api/metadata/resolve", {
         method: "POST",
@@ -219,13 +225,20 @@ export default function Workspace() {
       if (controller.signal.aborted) return;
       if (!response.ok) throw Error(body.error);
       const candidates = referenceSchema.array().parse(body.candidates);
-      setNotice(
-        candidates.length
-          ? (body.warnings || []).join(" ")
-          : "候補が見つかりませんでした。手動で入力できます。",
-      );
+      const summary =
+        candidates.length === 1
+          ? "書誌情報を取得しました。"
+          : candidates.length > 1
+            ? `候補を${candidates.length}件取得しました。`
+            : body.searchUnavailable
+              ? "書誌情報を取得できませんでした。再検索するか、手動で入力してください。"
+              : "候補が見つかりませんでした。手動で入力できます。";
+      updateTab(type, (current) => ({
+        ...current,
+        searchResult: { summary, warnings: body.warnings ?? [] },
+        candidates: candidates.length === 1 ? [] : candidates,
+      }));
       if (candidates.length === 1) applyCandidate(type, candidates[0]);
-      else updateTab(type, (current) => ({ ...current, candidates }));
     } catch (e) {
       if (!controller.signal.aborted) setError(message(e));
     } finally {
@@ -626,6 +639,21 @@ export default function Workspace() {
                     {tab.busy ? "取得中…" : searchButton}
                   </button>
                 </form>
+                {tab.searchResult && (
+                  <div className="search-result">
+                    <p role="status">{tab.searchResult.summary}</p>
+                    {tab.searchResult.warnings.length > 0 && (
+                      <details>
+                        <summary>取得先の詳細</summary>
+                        <ul className="hint">
+                          {tab.searchResult.warnings.map((warning) => (
+                            <li key={warning}>{warning}</li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
+                  </div>
+                )}
                 {tab.candidates.length > 0 && (
                   <div className="candidates">
                     <h3>検索結果</h3>

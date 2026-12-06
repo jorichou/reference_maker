@@ -248,3 +248,37 @@ test("copies the exact active output using the native clipboard", async ({
       .toBe(content);
   }
 });
+
+test("reports a successful book lookup separately from a provider warning", async ({
+  page,
+}) => {
+  await page.route("**/api/metadata/resolve", (route) =>
+    route.fulfill({
+      json: {
+        candidates: [
+          {
+            id: "book",
+            title: "書誌情報のある本",
+            type: "book",
+            authors: [{ displayName: "サプー" }],
+          },
+        ],
+        warnings: ["Google Booksから取得できませんでした。"],
+        searchUnavailable: false,
+      },
+    }),
+  );
+  await page.goto("/");
+  await page
+    .getByRole("textbox", { name: "ISBN または書名" })
+    .fill("9784297142858");
+  await page.getByRole("button", { name: "検索", exact: true }).click();
+  await expect(page.getByText("書誌情報を取得しました。")).toBeVisible();
+  await expect(
+    page.getByRole("textbox", { name: "著者", exact: true }),
+  ).toHaveValue("サプー");
+  const warning = page.getByText("Google Booksから取得できませんでした。");
+  await expect(warning).toBeHidden();
+  await page.getByText("取得先の詳細", { exact: true }).click();
+  await expect(warning).toBeVisible();
+});

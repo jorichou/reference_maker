@@ -307,7 +307,10 @@ export function ndlRecords(xml: string) {
           title: str(book.title) || str(obj(obj(book.title).Title).title),
           authors: authors(
             arr(book.creator).some((x) => typeof x === "string")
-              ? arr(book.creator).filter((x) => typeof x === "string")
+              ? arr(book.creator)
+                  .filter((x): x is string => typeof x === "string")
+                  // DC creator text may append a responsibility marker to the name.
+                  .map((name) => name.trim().replace(/\s+著$/, ""))
               : arr(book.creator).map((x) => str(obj(obj(x).Agent).name)),
           ),
           publisher:
@@ -361,7 +364,11 @@ async function books(value: string, kind: string, signal: AbortSignal) {
         `${i === 0 ? "国立国会図書館サーチ" : "Google Books"}から取得できませんでした。`,
       );
   });
-  return { candidates, warnings };
+  return {
+    candidates,
+    warnings,
+    searchUnavailable: result.every(({ status }) => status === "rejected"),
+  };
 }
 export function htmlRecord(html: string, url: string) {
   const $ = load(html);

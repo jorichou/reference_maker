@@ -315,6 +315,17 @@ describe("metadata", () => {
       )[0].title,
     ).toBe("本");
   });
+  it.each([
+    ["サプー 著", "サプー"],
+    ["サプー　著", "サプー"],
+    ["山田 著子", "山田 著子"],
+    ["山田著", "山田著"],
+  ])("maps the NDL text creator %s to %s", (creator, expected) => {
+    const [record] = ndlRecords(
+      `<searchRetrieveResponse><records><record><recordData><dc><title>本</title><creator>${creator}</creator></dc></recordData></record></records></searchRetrieveResponse>`,
+    );
+    expect(record.authors[0].displayName).toBe(expected);
+  });
   it("rejects XML entities", () =>
     expect(() => ndlRecords('<!DOCTYPE x [<!ENTITY x "xx">]><x/>')).toThrow());
 });

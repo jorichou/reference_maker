@@ -399,3 +399,14 @@ dialog h2 {
     min-height: 36px;
   }
 }
+
+.search-result {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+.search-result ul {
+  margin-top: 4px;
+  padding-left: 1.25em;
+  list-style-type: disc;
+}
